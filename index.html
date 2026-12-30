@@ -1739,13 +1739,33 @@ const myColor = () => CAR_COLORS[S && S.level === 4 && net.role ? net.ci : carId
 const nf = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : d || 0);
 const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) : '') || 'لاعب';
 const randCode = () => { let c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
-function netCfg() {                                       // developers can override the signalling server with window.RR_NET = { host, port, path, secure, key }
+// ===== RELAY (TURN) SETUP =====
+// Players on different networks (especially mobile data) often cannot connect directly, so they need a TURN relay.
+// Free option: make a Metered account (metered.ca), create an app, then paste its app name and API key below.
+//   meteredApp: the part before ".metered.live" in your dashboard, e.g. 'myrace'      meteredKey: your API key
+// Or paste any TURN servers you already have into `servers`, e.g. [{ urls: 'turn:host:443', username: 'u', credential: 'p' }]
+const RR_TURN = { meteredApp: '', meteredKey: '', servers: [] };
+let iceNow = [], iceP = null, turnWarned = false;
+function getIceServers() {
+  if (iceP) return iceP;
+  const T = Object.assign({}, RR_TURN, window.RR_TURN || {});
+  iceP = (async () => {
+    let out = Array.isArray(T.servers) ? T.servers.slice() : [];
+    if (T.meteredApp && T.meteredKey) {
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
+        const r = await fetch('https://' + T.meteredApp + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(T.meteredKey), { signal: ctl.signal });
+        clearTimeout(to); const j = await r.json(); if (Array.isArray(j)) out = out.concat(j); else iceP = null;
+      } catch (e) { iceP = null; }                                                    // try again next time
+    }
+    if (!out.some((x) => /^turns?:/.test(String(x.urls))) && !turnWarned) { turnWarned = true; console.warn('Level 4: no TURN relay configured - players on different networks / mobile data may fail to connect. See RR_TURN.'); }
+    return out;
+  })();
+  return iceP;
+}
+function netCfg() {                                       // developers can also override the signalling server with window.RR_NET = { host, port, path, secure, key }
   const o = window.RR_NET || {};
-  return Object.assign({ debug: 0, config: { iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' },
-    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }] } }, o);
+  return Object.assign({ debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }].concat(iceNow) } }, o);
 }
 const $lb = (id) => $(id);
 function lbShow(v) { $('lbHome').style.display = v === 'home' ? 'block' : 'none'; $('lbRoom').style.display = v === 'room' ? 'block' : 'none'; }
@@ -1792,6 +1812,7 @@ function createRoom() {
   if (typeof Peer === 'undefined') { lbMsg('مكتبة الأونلاين مش شغالة.', true); return; }
   initAudio(); startTrack(); net.busy = true; const name = myName(); lbMsg('بنعمل الغرفة…');
   const attempt = (n) => {
+    if (!net.busy && !net.role && n === 0) return;
     const code = randCode(); let peer;
     try { peer = new Peer(ID_PREFIX + code, netCfg()); } catch (e) { net.busy = false; lbMsg('مش قادر يبدأ الأونلاين.', true); return; }
     net.peer = peer;
@@ -1807,7 +1828,7 @@ function createRoom() {
       if (!net.role) netFail(err); else if (err.type !== 'peer-unavailable') lbMsg(netErrText(err), true);
     });
   };
-  attempt(0);
+  getIceServers().then((ice) => { iceNow = ice; if (net.busy) attempt(0); });
 }
 function joinRoom(raw) {
   if (net.busy || net.role) return;
@@ -1815,6 +1836,8 @@ function joinRoom(raw) {
   if (code.length !== 4) { lbMsg('اكتب كود الغرفة (٤ حروف).', true); return; }
   if (typeof Peer === 'undefined') { lbMsg('مكتبة الأونلاين مش شغالة.', true); return; }
   initAudio(); startTrack(); net.busy = true; const name = myName(); lbMsg('بندخل الغرفة…');
+  getIceServers().then((ice) => {
+    iceNow = ice; if (!net.busy) return;
   let peer; try { peer = new Peer(netCfg()); } catch (e) { net.busy = false; lbMsg('مش قادر يبدأ الأونلاين.', true); return; }
   net.peer = peer; net.code = code;
   net.joinT = setTimeout(() => { if (net.busy) netFail(null, 'الغرفة مردتش. اتأكد من الكود وإن صاحبك لسه فاتح اللعبة.'); }, 15000);
@@ -1825,6 +1848,7 @@ function joinRoom(raw) {
     conn.on('close', hostGone); conn.on('error', () => hostGone());
   });
   peer.on('error', (err) => { if (net.peer !== peer) return; if (net.busy) netFail(err); else lbMsg(netErrText(err), true); });
+  });
 }
 // ----- host side -----
 function hostIncoming(conn) {

@@ -266,7 +266,7 @@ let SEDAN_COLORS = ['#c9ced6', '#9b2226', '#2a4f8f', '#e8e2d0', '#51565e', '#2f7
 let BRICKS = ['#c47f55', '#d39a68', '#b3ae9f', '#dcbf8d', '#9a7762', '#cfae84', '#e0c9a0'];
 const CAR_COLORS = ['#ffc400', '#e63946', '#2ec4b6'];
 // The goal everyone is chasing. Change the name or the score here.
-let TROPHY_SCORE = 100000, TROPHY_NAME = 'القاهرة';
+let TROPHY_SCORE = 100000, TROPHY_NAME = 'كسم بدر';
 let SIGNS = ['كشري', 'عصير قصب', 'فول وطعمية', 'مرحبا بكم في القاهرة', 'ورش ومعارض', 'الطريق الدائري'];
 const EXITS_L1 = EXITS, SIGNS_L1 = SIGNS, BRICKS_L1 = BRICKS, SEDAN_L1 = SEDAN_COLORS, NAME_L1 = TROPHY_NAME, SCORE_L1 = TROPHY_SCORE;
 const LEVELS = {
@@ -288,7 +288,7 @@ const LEVELS = {
     shops: ['مطعم أسماك', 'سمك بوري', 'بقالة', 'صيدلية', 'أرز وبقوليات', 'مخبز', 'قهوة بلدي', 'موبايلات', 'ورشة', 'عصير قصب'],
     bricks: ['#d8cdb8', '#c4673f', '#a8472f', '#e0d2b0', '#8fb3a8', '#c9a06a'], wt: {}, gap: 1 },
 };
-LEVELS[4] = Object.assign({}, LEVELS[3], { id: 4, tag: 'المستوى 4 · كفر الشيخ أونلاين', ring: ['خلصتوا لفة كفر الشيخ!', '+3000'], name: 'كأس الأصحاب', score: 25000, multi: true });
+LEVELS[4] = Object.assign({}, LEVELS[3], { id: 4, tag: 'المستوى 4 · كفر الشيخ أونلاين', ring: ['خلصتوا لفة كفر الشيخ!', '+3000'], name: 'كأس الأصحاب', multi: true });
 let curLevel = 1;
 const LV = () => LEVELS[S ? S.level || 1 : curLevel];
 function setLevel(l) {
@@ -800,12 +800,12 @@ function rivalStep(c, dt) {
     if (c.wreckT > 5) c.dead = true;
     return;
   }
-  c.errT -= dt; if (c.errT <= 0) { c.errT = S.level === 3 ? rnd(3, 7) : rnd(6, 12); if (Math.random() < (S.level === 3 ? 0.65 : 0.5)) c.err = 1.8; }   // now and then a rival gets careless
+  c.errT -= dt; if (c.errT <= 0) { c.errT = S.level >= 3 ? rnd(3, 7) : rnd(6, 12); if (Math.random() < (S.level >= 3 ? 0.65 : 0.5)) c.err = 1.8; }   // now and then a rival gets careless
   const careless = c.err > 0; if (careless) c.err -= dt;
   const pace = (c.r0 || 1) * (1 + 0.07 * Math.sin(S.t * 0.33 + c.seed));                 // pulls ahead, drops back, comes again
   let want = Math.max(28, S.v * pace * c.skill);
   const look = 28 + c.v * 1.1;
-  if (S.level === 3 && !c.moving && !careless) {                          // level 3 drivers are aggressive: they weave, overtake and try to cut you off
+  if (S.level >= 3 && !c.moving && !careless) {                          // level 3 drivers are aggressive: they weave, overtake and try to cut you off
     c.aggT -= dt;
     if (c.aggT <= 0) {
       c.aggT = rnd(1.4, 3.2);
@@ -832,7 +832,7 @@ function rivalStep(c, dt) {
     if (!c.moving) want = Math.min(want, blocked.v * 0.9);
   } else if (blocked) want = Math.min(want, blocked.v * 1.05);
   c.braking = want < c.v - 0.6;
-  c.v += clamp(want - c.v, -(30 + 0.05 * c.v) * dt, (S.level === 3 ? 24 + 0.05 * c.v : 18) * dt);
+  c.v += clamp(want - c.v, -(30 + 0.05 * c.v) * dt, (S.level >= 3 ? 24 + 0.05 * c.v : 18) * dt);
   c.z += c.v * dt;
   const dx = c.tx - c.x;
   if (dx !== 0) { c.x += clamp(dx, -6 * dt, 6 * dt); if (Math.abs(c.tx - c.x) < 0.02) { c.x = c.tx; c.moving = false; c.res = undefined; } }
@@ -843,7 +843,7 @@ function rivalStep(c, dt) {
 }
 const RIV_TYPES = [['racer', 66], ['sedan', 12], ['taxi', 6], ['micro', 8], ['moto', 8]];
 function spawnRival() {
-  const l3 = S.level === 3;
+  const l3 = S.level >= 3;
   const ahead = Math.random() < (l3 ? 0.62 : 0.55), dz = ahead ? (l3 ? rnd(120, 700) : rnd(170, 330)) : -(l3 ? rnd(60, 200) : rnd(90, 150));
   const lanes = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
   for (const l of lanes) {
@@ -865,7 +865,7 @@ function spawnRival() {
 function rivalTick(dt) {
   S.rivalT -= dt;
   let n = 0; for (const c of S.cars) if (c.rival && !c.dead && !c.wreck) n++;
-  const l3 = S.level === 3;
+  const l3 = S.level >= 3;
   if (n < (l3 ? 22 : 2) && S.rivalT <= 0) { spawnRival(); S.rivalT = l3 ? rnd(0.2, 0.55) : rnd(7, 13); }
 }
 function doHorn() {
@@ -908,12 +908,10 @@ function update(dt) {
     S.hand += ((hand && S.v > 12 ? 1 : 0) - S.hand) * Math.min(1, dt * 10);
     S.maxV = Math.max(S.maxV, S.v);
     S.score += S.v * dt * 0.1 * (1 + S.v / 150);
-    if (S.level === 4) {                          // together mode: nobody can run away from the group
-      let lead = 0, near = false;
-      for (const p of net.peers.values()) { if (!p.has) continue; const d = p.zD - S.z; if (d > lead) lead = d; if (Math.abs(d) < 90) near = true; }
-      const cap = 120 + (inp.boost && S.boost > 0 ? 30 : 0) + (lead > 60 ? Math.min(60, (lead - 60) * 0.15) : 0);   // 432 km/h, +nitro, +catch-up when you fall behind
-      if (S.v > cap) S.v = Math.max(cap, S.v - 90 * dt);
-      S.boost = Math.min(1, S.boost + (near ? 0.09 : 0.05) * dt);
+    if (S.level === 4) {                          // together mode: staying close to a friend pays off
+      let near = false;
+      for (const p of net.peers.values()) { if (p.has && Math.abs(p.zD - S.z) < 90) near = true; }
+      if (near) S.boost = Math.min(1, S.boost + 0.08 * dt);
       S.convoy = near;
       if (near) S.score += S.v * dt * 0.1 * (1 + S.v / 150) * 0.5;
       if (near && !S.cvShown && (!S.toast || S.toast.t < 1)) { S.cvShown = true; toast('قافلة! 🤝', '×1.5 نقاط + نيترو أسرع', '#7ee0ff'); }
@@ -970,19 +968,19 @@ function update(dt) {
   let guard = 0;
   while (!LV().noTraffic && S.rowZ < S.z + ahead && guard++ < 80) { spawnEvent(S.rowZ); S.rowZ += Math.max(95, 0.9 * vPred) * rnd(0.7, 1.5) * clamp(1.15 - S.z / 60000, 0.75, 1.15) * (LV().gap || 1); }
   trafficStep(dt, playing);
-  if (playing && S.level >= 2 && S.level <= 3) rivalTick(dt);
+  if (playing && S.level >= 2) rivalTick(dt);
   for (const c of S.cars) {
     const rel = c.z - S.z;
     const hh = (c.len + PLAYER_LEN) / 2, wasBehind = !!c.behind;      // a car that arrives from behind never rear-ends you
     if (rel < -hh) c.behind = true; else if (rel > hh) c.behind = false;
-    if (c.rival) { c.bonusT -= dt; if (c.rel > (S.level === 3 ? 900 : 600) || c.rel < -520) c.dead = true; }
+    if (c.rival) { c.bonusT -= dt; if (c.rel > (S.level >= 3 ? 900 : 600) || c.rel < -520) c.dead = true; }
     if (playing && !c.dead) {
       const crossed = (c.rel > 0 && rel <= 0) || (c.rel < 0 && rel >= 0);
       const latGap = Math.abs(c.x - S.lat) - (c.w + PLAYER_W) / 2;
       if (S.inv <= 0 && !wasBehind && latGap < -0.12 && (crossed || Math.abs(rel) < hh)) crash(c);
       else if (c.rival && crossed) {
         if (c.wreck) { /* just a wreck */ }
-        else if (c.rel > 0) { if (c.bonusT <= 0) { c.bonusT = 6; const bn = S.level === 3 ? 150 : 500; S.score += bn; S.rivalWins++; if (S.level !== 3 || !S.toast) toast('سبقت منافس! 🏁', '+' + bn, '#5be37d'); } }
+        else if (c.rel > 0) { if (c.bonusT <= 0) { c.bonusT = 6; const bn = S.level >= 3 ? 150 : 500; S.score += bn; S.rivalWins++; if (S.level < 3 || !S.toast) toast('سبقت منافس! 🏁', '+' + bn, '#5be37d'); } }
         else if (S.level !== 3) toast('منافس سبقك!', 'هات حقك!', '#ff5a5f');
       }
       else if (crossed && !c.passed) {
@@ -1114,7 +1112,7 @@ function startReward() {
   $('rwTitle').textContent = curLevel === 4 ? 'صفيحة زيت للشلة كلها' : nxt ? 'هدية: صفيحة زيت' : 'ملك الطرق التلاتة';
   $('rwAr').textContent = curLevel === 4 ? 'مبروك يا بطل! 🛢️🤝' : nxt ? 'مبروك يا بطل! 🛢️' : 'يا بطل! 👑';
  $('rwNote').textContent = curLevel === 4 ? 'وصلت كأس الأصحاب! صفيحة زيت مليانة ليك. كمّل سواقة مع الشلة، والنيترو مليان.'
-    : curLevel === 3 ? 'صفيحة تالتة مليانة زيت! المستوى الجاي أونلاين: اعمل غرفة وابعت الكود لصحابك (لحد ٣ لاعبين) وسوقوا مع بعض في كفر الشيخ.. من غير منافسين!'
+    : curLevel === 3 ? 'صفيحة تالتة مليانة زيت! المستوى الجاي أونلاين: اعمل غرفة وابعت الكود لصحابك (لحد ٣ لاعبين) وسوقوا مع بعض في كفر الشيخ.. والمنافسين حواليكم زي المستوى 3!'
     : first
     ? 'صفيحة زيت كاملة بقت بتاعتك: المستوى 2 هيبدأ والنيترو مليان. المحطة الجاية: الزقازيق، الشرقية. خلي بالك من التكاتك والميكروباصات والأبقار والمنافسين السريعين!'
     : nxt
@@ -1696,7 +1694,7 @@ function drawHud() {
     fit(l1, 13, 800); X.fillText(l1, W / 2, top + 16); fit(l2, 12, 600); X.fillText(l2, W / 2, top + 31);
   }
   if (S.level >= 2) {
-    let rb = null; for (const c of S.cars) if (c.rival && !c.dead && c.rel < -4 && c.rel > (S.level === 3 ? -220 : -520) && !c.wreck && (!rb || c.rel > rb.rel)) rb = c;
+    let rb = null; for (const c of S.cars) if (c.rival && !c.dead && c.rel < -4 && c.rel > (S.level >= 3 ? -220 : -520) && !c.wreck && (!rb || c.rel > rb.rel)) rb = c;
     if (rb) {
       const wx = clamp(W / 2 + (rb.x - S.lat) * 22, 50, W - 50), wy = PY + 52, bl = Math.floor(S.t * 5) % 2 === 0;
       X.fillStyle = bl ? 'rgba(220,30,50,.92)' : 'rgba(140,16,30,.92)'; X.beginPath(); X.roundRect(wx - 62, wy - 14, 124, 28, 14); X.fill();
@@ -1741,35 +1739,13 @@ const myColor = () => CAR_COLORS[S && S.level === 4 && net.role ? net.ci : carId
 const nf = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : d || 0);
 const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14) : '') || 'لاعب';
 const randCode = () => { let c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
-// Free Open Relay TURN (metered.ca): short-lived login = expiry time + HMAC-SHA1 of it with the published shared secret
-function sha1(bytes) {
-  const n = ((bytes.length + 8) >> 6) + 1, w = new Int32Array(n * 16), h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-  for (let i = 0; i < bytes.length; i++) w[i >> 2] |= bytes[i] << (24 - (i % 4) * 8);
-  w[bytes.length >> 2] |= 0x80 << (24 - (bytes.length % 4) * 8); w[n * 16 - 1] = bytes.length * 8;
-  const rol = (x, k) => (x << k) | (x >>> (32 - k));
-  for (let o = 0; o < w.length; o += 16) {
-    const m = Array.from(w.subarray(o, o + 16)); let [a, b, c, d, e] = h;
-    for (let i = 0; i < 80; i++) {
-      if (i >= 16) m[i] = rol(m[i - 3] ^ m[i - 8] ^ m[i - 14] ^ m[i - 16], 1);
-      const f = i < 20 ? (b & c) | (~b & d) : i < 40 ? b ^ c ^ d : i < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
-      const t = (rol(a, 5) + f + e + m[i] + [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6][(i / 20) | 0]) | 0;
-      e = d; d = c; c = rol(b, 30); b = a; a = t;
-    }
-    [a, b, c, d, e].forEach((v, i) => { h[i] = (h[i] + v) | 0; });
-  }
-  return h.flatMap((v) => [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]);
-}
-function turnLogin() {
-  const username = String(Math.floor(Date.now() / 1000) + 24 * 3600), enc = new TextEncoder();
-  const key = enc.encode('openrelayprojectsecret'), pad = (x) => Array.from({ length: 64 }, (_, i) => (key[i] || 0) ^ x);
-  const mac = sha1(pad(0x5c).concat(sha1(pad(0x36).concat(Array.from(enc.encode(username))))));
-  return { username, credential: btoa(String.fromCharCode(...mac)) };
-}
 function netCfg() {                                       // developers can override the signalling server with window.RR_NET = { host, port, path, secure, key }
-  const o = window.RR_NET || {}, host = 'staticauth.openrelay.metered.ca';
+  const o = window.RR_NET || {};
   return Object.assign({ debug: 0, config: { iceServers: [
     { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' },
-    Object.assign({ urls: ['turn:' + host + ':80', 'turn:' + host + ':443', 'turn:' + host + ':443?transport=tcp', 'turns:' + host + ':443?transport=tcp'] }, turnLogin())] } }, o);
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }] } }, o);
 }
 const $lb = (id) => $(id);
 function lbShow(v) { $('lbHome').style.display = v === 'home' ? 'block' : 'none'; $('lbRoom').style.display = v === 'room' ? 'block' : 'none'; }
@@ -1970,9 +1946,9 @@ function peersTick(dt) {
 function beginOnline(at) {
   setLevel(4); initAudio(); startTrack();
   $('reward').classList.remove('show'); $('lobby').classList.remove('show'); ui.classList.remove('show');
-  S = newState('play', 4); S.v = 30; S.boost = 1; S.lat = laneX([2, 3, 1][net.slot % 3]);
+  S = newState('play', 4); S.v = 30; S.boost = 1; S.rivalT = 0; S.lat = laneX([2, 3, 1][net.slot % 3]);
   if (at) { S.z = Math.max(0, at.z - 20); S.v = clamp(at.v, 30, 120); S.exitN = Math.floor(S.z / EXIT_GAP); S.nextExit = (S.exitN + 1) * EXIT_GAP; }
-  toast('أهلاً بكفر الشيخ 🤝', 'سوقوا مع بعض · مفيش منافسين', '#5eead4');
+  toast('أهلاً بكفر الشيخ 🤝', 'سوقوا مع بعض · والمنافسين حواليكم!', '#5eead4');
   updateGoal(0);
   muteBtn.classList.add('on'); $('pause').classList.add('on'); $('horn').classList.add('on'); $('pads').classList.add('on');
 }

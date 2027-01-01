@@ -374,7 +374,7 @@ const LEVELS = {
     shops: ['مطعم أسماك', 'سمك بوري', 'بقالة', 'صيدلية', 'أرز وبقوليات', 'مخبز', 'قهوة بلدي', 'موبايلات', 'ورشة', 'عصير قصب'],
     bricks: ['#d8cdb8', '#c4673f', '#a8472f', '#e0d2b0', '#8fb3a8', '#c9a06a'], wt: {}, gap: 1 },
 };
-LEVELS[4] = Object.assign({}, LEVELS[3], { id: 4, tag: 'المستوى 4 · كفر الشيخ أونلاين', ring: ['خلصتوا لفة كفر الشيخ!', '+3000'], name: 'كأس الأصحاب', multi: true });
+LEVELS[4] = Object.assign({}, LEVELS[3], { id: 4, tag: 'المستوى 4 · كفر الشيخ أونلاين', ring: ['خلصتوا لفة كفر الشيخ!', '+3000'], name: 'كأس الأصحاب', multi: true, noTraffic: false, wt: {}, gap: 1.4 });
 let curLevel = 1;
 const LV = () => LEVELS[S ? S.level || 1 : curLevel];
 function setLevel(l) {
@@ -952,7 +952,8 @@ function rivalTick(dt) {
   S.rivalT -= dt;
   let n = 0; for (const c of S.cars) if (c.rival && !c.dead && !c.wreck) n++;
   const l3 = S.level >= 3;
-  if (n < (l3 ? 22 : 2) && S.rivalT <= 0) { spawnRival(); S.rivalT = l3 ? rnd(0.2, 0.55) : rnd(7, 13); }
+  const many = S.level === 4;
+  if (n < (many ? 32 : l3 ? 22 : 2) && S.rivalT <= 0) { spawnRival(); S.rivalT = many ? rnd(0.12, 0.35) : l3 ? rnd(0.2, 0.55) : rnd(7, 13); }
 }
 function doHorn() {
   if (S.mode !== 'play') return;
@@ -1002,6 +1003,13 @@ function update(dt) {
       if (near) S.score += S.v * dt * 0.1 * (1 + S.v / 150) * 0.5;
       if (near && !S.cvShown && (!S.toast || S.toast.t < 1)) { S.cvShown = true; toast('قافلة! 🤝', '×1.5 نقاط + نيترو أسرع', '#7ee0ff'); }
       if (!near) S.cvShown = false;
+      let front = -Infinity;                      // keep it a race: whoever is behind gets a push, a runaway leader feels drag
+      for (const p of net.peers.values()) if (p.has && p.r) front = Math.max(front, p.zD);
+      if (front > -Infinity) {
+        const gap = front - S.z;
+        if (gap > 40 && !inp.brake && !hand) { S.v += Math.min(30, (gap - 40) * 0.1) * dt; S.boost = Math.min(1, S.boost + 0.15 * dt); }
+        else if (gap < -150 && S.v > 60) S.v = Math.max(60, S.v - Math.min(25, (-gap - 150) * 0.08) * dt);
+      }
     }
     S.comboT -= dt; if (S.comboT <= 0) S.combo = 0;
     if (S.score >= TROPHY_SCORE && !S.trophy) { startReward(); }
@@ -1039,7 +1047,7 @@ function update(dt) {
     if (S.wt < 1.8 && Math.random() < 0.3) burst(S.lat + rnd(-1, 1), S.z + 4, 1, 'wsmoke');
     if (S.wt < 1.0 && Math.random() < 0.5) burst(S.lat, S.z + 2, 2, 'fire');
     if (S.wt >= 2.2 && !S.said) { S.said = true; sayCrash(); }
-    if (S.wt >= 3.7) { if (S.lives <= 0) gameOver(); else resumeAfterWreck(); }
+    if (S.wt >= 3.7) { if (S.lives <= 0 && S.level !== 4) gameOver(); else { if (S.lives <= 0) S.lives = 3; resumeAfterWreck(); } }
   } else if (dying) {
     S.v = Math.max(0, S.v - 140 * dt); S.vlat *= 0.95; S.lat += S.vlat * dt; S.deadT -= dt;
     if (S.deadT <= 0) gameOver();
@@ -1076,6 +1084,7 @@ function update(dt) {
     }
     c.rel = rel;
   }
+  if (playing && S.level === 4) bumpPeers();
   S.cars = S.cars.filter((c) => !c.dead && c.rel > (c.rival ? -560 : -60) && c.rel < 6000);
 
   for (const p of S.parts) { p.x += p.vx * dt; p.z += (p.vz + S.v * (p.follow || 0)) * dt; p.y += p.vy * dt; p.vy -= 12 * dt; if (p.y < 0) { p.y = 0; p.vy *= -0.3; } p.life -= dt; }
@@ -1091,6 +1100,28 @@ function update(dt) {
   if (S.toast) { S.toast.t -= dt; if (S.toast.t <= 0) S.toast = null; }
   setAudio(S.v, playing || dying || S.mode === 'wreck');
 }
+function hitPlayer(p) {
+  burst((S.lat + p.xD) / 2, S.z + 1, 20, 'spark');
+  S.vlat = (S.lat >= p.xD ? 1 : -1) * 12;           // knock the two cars apart
+  crash({ x: p.xD, z: p.zD });
+}
+function bumpPeers() {
+  for (const p of net.peers.values()) {
+    if (!p.has) continue;
+    const rel = p.zD - S.z, prev = p.rel; p.rel = rel;
+    const crossed = prev !== undefined && Math.abs(prev) < 15 && prev * rel < 0;   // fast cars can pass through between two frames
+    if (S.inv > 0 || S.mode !== 'play' || !p.g || performance.now() - p.t > 1000) continue;
+    if (Math.abs(p.xD - S.lat) < PLAYER_W - 0.12 && (crossed || Math.abs(rel) < PLAYER_LEN)) {
+      hitPlayer(p);
+      const m = { t: 'hit', i: net.slot, to: p.slot };          // tell the other player, so both cars crash
+      if (net.role === 'client') netSend(net.hostConn, m); else netSend(net.conns.get(p.slot), m);
+    }
+  }
+}
+function gotHit(from) {
+  const p = net.peers.get(from);
+  if (p && S && S.level === 4 && S.mode === 'play' && !paused && S.inv <= 0 && Math.abs(p.zD - S.z) < 60) hitPlayer(p);
+}
 function nearMiss(c) {
   S.combo = Math.min(6, S.combo + 1); S.comboT = 3; S.nears++;
   S.score += 60 * S.combo; S.boost = Math.min(1, S.boost + 0.18);
@@ -1102,7 +1133,8 @@ function crash(c) {
   try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {}
   S.lives--; S.inv = 1.7; S.v = Math.max(40, S.v * 0.45); S.shake = 0.5; S.combo = 0; c.dead = true;
   burst(c.x, c.z, 16, 'smoke'); burst(c.x, c.z, 16, 'spark'); crashSfx();
-  if (S.lives <= 0) { S.mode = 'dying'; S.deadT = 1.6; $('pads').classList.remove('on'); }
+  if (S.lives <= 0 && S.level === 4) { S.lives = 3; S.v = 20; S.inv = 2.6; toast('اتدشدشت!', 'وقفت شوية.. قوم الحقهم', '#ff6b6b'); }
+  else if (S.lives <= 0) { S.mode = 'dying'; S.deadT = 1.6; $('pads').classList.remove('on'); }
   else toast('آآخ!', S.lives === 1 ? 'فاضلك قلب واحد' : S.lives === 2 ? 'فاضلك قلبين' : 'فاضلك ' + S.lives + ' قلوب', '#ff6b6b');
 }
 
@@ -1819,7 +1851,7 @@ function drawHud() {
 
 
 // ---------- Level 4: online together (PeerJS). The room creator is the host; up to 3 players, everybody talks to the host ----------
-const NET_PV = 1, MAX_PLAYERS = 3, CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', ID_PREFIX = 'rr3d-';
+const NET_PV = 2, MAX_PLAYERS = 3, CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', ID_PREFIX = 'rr3d-';
 const net = { peer: null, role: null, code: '', slot: -1, ci: 0, name: '', conns: new Map(), hostConn: null, roster: [], started: false, peers: new Map(), seq: 0, busy: false, joinT: 0 };
 const myColor = () => CAR_COLORS[S && S.level === 4 && net.role ? net.ci : carIdx];
 const nf = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : d || 0);
@@ -1926,6 +1958,7 @@ function hostData(conn, m) {
     if (net.started && S && S.mode === 'play') toast(net.roster[net.roster.length - 1].name + ' دخل الغرفة 👋', '', '#7ee0ff');
   } else if (conn._slot !== undefined) {
     if (m.t === 's') { const st = cleanState(m, conn._slot); if (st) { applyPeer(st); broadcast(st, conn._slot); } }
+    else if (m.t === 'hit') { if (m.to === 0) gotHit(conn._slot); else netSend(net.conns.get(m.to), { t: 'hit', i: conn._slot, to: m.to }); }
     else if (m.t === 'bye') hostDrop(conn);
   }
 }
@@ -1958,6 +1991,7 @@ function clientData(m) {
     case 'roster': net.roster = cleanRoster(m.roster); for (const s of [...net.peers.keys()]) if (!net.roster.some((r) => r.slot === s) || s === net.slot) { peerHornSet(net.peers.get(s), false); net.peers.delete(s); } refreshPeerNames(); renderRoster(); break;
     case 'start': if (!net.started) { net.started = true; beginOnline(null); } break;
     case 's': { const st = cleanState(m, m.i | 0); if (st && st.i !== net.slot) applyPeer(st); break; }
+    case 'hit': if (m.to === net.slot) gotHit(m.i | 0); break;
     case 'full': netFail(null, 'الغرفة مليانة (٣ لاعبين).'); break;
     case 'ver': netFail(null, 'النسخة قديمة. حدّث الصفحة وجرب تاني.'); break;
     case 'bye': hostGone(); break;
@@ -1973,19 +2007,19 @@ function hostGone() {
 function refreshPeerNames() { for (const p of net.peers.values()) { const r = net.roster.find((x) => x.slot === p.slot); if (r) { p.name = r.name; p.ci = r.ci; } } }
 function cleanState(m, slot) {
   if (!m || slot === net.slot || slot < 0 || slot >= MAX_PLAYERS) return null;
-  return { t: 's', i: slot, q: nf(m.q, 0, 1e12), z: nf(m.z, -1e6, 1e10), x: nf(m.x, -20, 20), v: nf(m.v, 0, 600), y: nf(m.y, -1, 1), l: nf(m.l, -60, 60), b: m.b ? 1 : 0, n: m.n ? 1 : 0, h: m.h ? 1 : 0, c: nf(m.c, 0, 1e9) };
+  return { t: 's', i: slot, q: nf(m.q, 0, 1e12), z: nf(m.z, -1e6, 1e10), x: nf(m.x, -20, 20), v: nf(m.v, 0, 600), y: nf(m.y, -1, 1), l: nf(m.l, -60, 60), b: m.b ? 1 : 0, n: m.n ? 1 : 0, h: m.h ? 1 : 0, g: m.g ? 1 : 0, r: m.r ? 1 : 0, c: nf(m.c, 0, 1e9) };
 }
 function applyPeer(st) {
   let p = net.peers.get(st.i);
   if (!p) { const r = net.roster.find((x) => x.slot === st.i); p = { slot: st.i, name: r ? r.name : 'لاعب', ci: r ? r.ci : st.i % 3, q: -1, has: false, hn: null, h: 0 }; net.peers.set(st.i, p); }
   if (st.q <= p.q) return;
-  Object.assign(p, { q: st.q, z: st.z, x: st.x, v: st.v, y: st.y, l: st.l, b: st.b, n: st.n, h: st.h, c: st.c, t: performance.now() });
+  Object.assign(p, { q: st.q, z: st.z, x: st.x, v: st.v, y: st.y, l: st.l, b: st.b, n: st.n, h: st.h, g: st.g, r: st.r, c: st.c, t: performance.now() });
   if (!p.has) { p.has = true; p.zD = st.z; p.xD = st.x; }
 }
 function packState() {
   const inp = input(), pl = S.mode === 'play' && !paused;
   return { t: 's', q: ++net.seq, i: net.slot, z: Math.round(S.z * 10) / 10, x: Math.round(S.lat * 100) / 100, v: paused ? 0 : Math.round(S.v * 10) / 10, y: Math.round(S.yaw * 100) / 100, l: Math.round(S.vlat * 10) / 10,
-    b: paused || (pl && (inp.brake || inp.hand)) ? 1 : 0, n: pl && inp.boost && S.boost > 0 && !inp.brake ? 1 : 0, h: hornNodes && !paused ? 1 : 0, c: Math.floor(S.score) };
+    b: paused || (pl && (inp.brake || inp.hand)) ? 1 : 0, n: pl && inp.boost && S.boost > 0 && !inp.brake ? 1 : 0, h: hornNodes && !paused ? 1 : 0, g: pl && S.inv <= 0 ? 1 : 0, r: pl ? 1 : 0, c: Math.floor(S.score) };
 }
 setInterval(() => {
   if (!net.role || !net.started || !S || S.level !== 4) return;
@@ -2013,8 +2047,8 @@ function peersTick(dt) {
   for (const [slot, p] of net.peers) {
     if (!p.has) continue;
     if (now - p.t > 9000) { peerHornSet(p, false); net.peers.delete(slot); continue; }            // went silent: drop the ghost car
-    const age = Math.min(0.35, (now - p.t) / 1000), tz = p.z + p.v * age;
-    if (Math.abs(tz - p.zD) > 250) p.zD = tz; else p.zD += (tz - p.zD) * Math.min(1, dt * 12);
+    const age = Math.min(0.4, (now - p.t) / 1000 + 0.1), tz = p.z + p.v * age;   // +0.1 s: typical trip through the relay
+    if (Math.abs(tz - p.zD) > 250) p.zD = tz; else { p.zD += p.v * dt; p.zD += (tz - p.zD) * Math.min(1, dt * 12); }
     p.xD += (p.x - p.xD) * Math.min(1, dt * 10);
     const hear = S && S.level === 4 && S.mode === 'play' && !paused && p.h && now - p.t < 1500;
     peerHornSet(p, !!hear);
@@ -2027,6 +2061,7 @@ function beginOnline(at) {
   $('reward').classList.remove('show'); $('lobby').classList.remove('show'); ui.classList.remove('show');
   S = newState('play', 4); S.v = 30; S.boost = 1; S.rivalT = 0; S.lat = laneX([2, 3, 1][net.slot % 3]);
   if (at) { S.z = Math.max(0, at.z - 20); S.v = clamp(at.v, 30, 120); S.exitN = Math.floor(S.z / EXIT_GAP); S.nextExit = (S.exitN + 1) * EXIT_GAP; }
+  S.inv = 3; S.rowZ = S.z + 200;
   toast('أهلاً بكفر الشيخ 🤝', 'سوقوا مع بعض · والمنافسين حواليكم!', '#5eead4');
   updateGoal(0);
   muteBtn.classList.add('on'); $('pause').classList.add('on'); $('horn').classList.add('on'); $('pads').classList.add('on');

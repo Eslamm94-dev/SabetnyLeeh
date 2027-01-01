@@ -2126,13 +2126,26 @@ addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && !e.
 addEventListener('keyup', (e) => { if (e.key === 'h' || e.key === 'H') hornOff(); });
 addEventListener('keydown', (e) => { if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPaused(!paused); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+function showError(e) {                                   // put the problem on screen so a player can screenshot it
+  let box = $('err');
+  if (box) return;
+  box = document.createElement('div'); box.id = 'err'; box.dir = 'ltr';
+  box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#7f1d1d;color:#fff;font:12px/1.4 monospace;padding:10px;border-radius:8px;word-break:break-all;pointer-events:none';
+  box.textContent = 'Game error: ' + (e && e.message || e) + ' | ' + String(e && e.stack || '').slice(0, 300) + ' | ' + innerWidth + 'x' + innerHeight + ' | ' + navigator.userAgent;
+  document.body.appendChild(box);
+}
+addEventListener('error', (ev) => showError(ev.error || ev.message));
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.05); last = now;
-  if (!paused) update(dt);
-  peersTick(dt);
-  if (bgm && duck > 0 && !paused) { duck -= dt; bgm.volume = clamp(0.15 + (3.2 - duck) / 3.2 * 0.75, 0.15, 0.9); }
-  render();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);                            // booked first: one bad frame must not stop the game for good
+  const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
+  try {
+    if (window.innerWidth !== W || window.innerHeight !== H) resize();   // some in-app browsers report the screen size late
+    if (!W || !H) return;
+    if (!paused) update(dt);
+    peersTick(dt);
+    if (bgm && duck > 0 && !paused) { duck -= dt; bgm.volume = clamp(0.15 + (3.2 - duck) / 3.2 * 0.75, 0.15, 0.9); }
+    render();
+  } catch (e) { showError(e); }
 }
 requestAnimationFrame(frame);
 window.__rr = { net, setLevel, startReward, closeReward, pathOK, doHorn, pause: setPaused, isPaused: () => paused, state: () => S, step: (dt) => update(dt), start: startGame, setKey: (k, v) => { key[k] = v; } };

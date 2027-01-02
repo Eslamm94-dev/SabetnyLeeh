@@ -301,6 +301,14 @@ window.Peer = Peer;
 </script>
 <script>
 const TRACKS = ['music/1.mp3', 'music/2.mp3', 'music/3.mp3', 'music/4.mp3'];   // hamo, WEGZ - El Hazz, Ramy Essam - Lessa Bahinlha, Crystal Castles - Kerosene (64 kbps)
+// Extra songs are picked up by themselves: upload music/5.mp3, then 6.mp3 and so on (no gaps in the numbers).
+(async () => {
+  for (let n = TRACKS.length + 1; n <= 99; n++) {
+    const url = `music/${n}.mp3`;
+    try { if (!(await fetch(url, { method: 'HEAD', cache: 'no-store' })).ok) break; } catch (e) { break; }
+    TRACKS.push(url);                        // the player uses this same list, so the new song joins the rotation
+  }
+})();
 
 (() => {
 'use strict';

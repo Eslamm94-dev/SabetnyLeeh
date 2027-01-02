@@ -821,7 +821,31 @@ function tryLaneChange(c, lead, ld, force) {
     c.res = undefined;
   }
 }
+// AI vehicles can never touch each other: after everyone has moved, a car that would run into the one ahead is held
+// behind it, and a sideways move is only allowed when that spot is free.
+function keepApart(dt) {
+  const list = S.cars.filter((c) => !c.dead).sort((a, b) => b.pz - a.pz);          // front of the road first
+  const nx = list.map((c) => c.x);
+  for (const c of list) c.x = c.px;
+  for (let i = 1; i < list.length; i++) {
+    const c = list[i];
+    for (let j = 0; j < i; j++) {
+      const o = list[j];
+      if (Math.abs(o.x - c.x) >= (o.w + c.w) / 2) continue;
+      const max = o.z - (o.len + c.len) / 2 - 0.3;
+      if (c.z > max) { c.z = max; c.v = Math.min(c.v, o.v); c.braking = true; }
+    }
+  }
+  list.forEach((c, i) => {
+    if (nx[i] === c.px) return;
+    const taken = list.some((o) => o !== c && Math.abs(o.z - c.z) < (o.len + c.len) / 2 + 0.3 && Math.abs(o.x - nx[i]) < (o.w + c.w) / 2 + 0.1);
+    if (!taken) { c.x = nx[i]; c.held = 0; return; }
+    c.held = (c.held || 0) + dt;
+    if (c.rival && c.held > 0.6) { c.held = 0; c.tx = c.x; c.moving = false; c.res = undefined; }   // give up on that lane and pick again
+  });
+}
 function trafficStep(dt, playing) {
+  for (const c of S.cars) { c.pz = c.z; c.px = c.x; }
   for (const c of S.cars) {
     if (c.dead) continue;
     if (c.rival) { rivalStep(c, dt); continue; }
@@ -851,6 +875,7 @@ function trafficStep(dt, playing) {
     const dzP = c.z - S.z;                                                // ambient honking in the traffic around you
     if (playing && dzP > -40 && dzP < 260) { c.honkT -= dt; if (c.honkT <= 0) { c.honkT = rnd(9, 22); if (Math.random() < (c.type === 'cow' ? 0.15 : 0.5)) honk(c.type, Math.abs(dzP), c.x); } }
   }
+  keepApart(dt);
   S.repT -= dt;
   if (S.repT <= 0) { S.repT = 0.35; if (!pathOK()) repairTraffic(); }
 }
@@ -872,29 +897,11 @@ function rivalLaneBusy(c, nl, look) {
   if (Math.abs(x - S.lat) < 2.9 && Math.abs(c.z - S.z) < 30 + rv * 0.9) return true;
   return false;
 }
-function rivalCrash(c, o) {
-  if (c.wreck) return;
-  c.wreck = true; c.wreckT = 0; c.spin = (Math.random() < 0.5 ? -1 : 1) * rnd(3, 6);
-  const big = c.v * 3.6 >= 900, n0 = S.parts.length;
-  burst(c.x, c.z + 1, big ? 26 : 12, 'fire'); burst(c.x, c.z, big ? 14 : 8, 'wsmoke'); burst(c.x, c.z, big ? 24 : 10, 'debris'); burst(c.x, c.z, 10, 'spark');
-  for (let i = n0; i < S.parts.length; i++) S.parts[i].follow = 0;
-  if (o) { if (o.rival) rivalCrash(o, null); else { o.dead = true; burst(o.x, o.z, 8, 'smoke'); } }   // whatever it hits is wrecked too
-  if (Math.abs(c.z - S.z) < 400) crashSfx();
-  if (S.mode === 'play' && Math.abs(c.z - S.z) < 350) { S.score += 300; if (!S.toast || S.toast.t < 1) toast('منافس خبط! 💥', '+300', '#ffb347'); if (S.level === 2) S.rivalT = Math.min(S.rivalT, 4); }
-}
 function rivalStep(c, dt) {
-  if (c.wreck) {                                                         // burning wreck: slides to a stop, stays as an obstacle for a few seconds
-    c.wreckT += dt; c.v = Math.max(0, c.v - 28 * dt); c.z += c.v * dt; c.braking = true;
-    if (c.wreckT < 2.6 && Math.random() < 0.35) { const n0 = S.parts.length; burst(c.x, c.z, 1, 'wsmoke'); for (let i = n0; i < S.parts.length; i++) S.parts[i].follow = 0; }
-    if (c.wreckT > 5) c.dead = true;
-    return;
-  }
-  c.errT -= dt; if (c.errT <= 0) { c.errT = S.level >= 3 ? rnd(3, 7) : rnd(6, 12); if (Math.random() < (S.level >= 3 ? 0.65 : 0.5)) c.err = 1.8; }   // now and then a rival gets careless
-  const careless = c.err > 0; if (careless) c.err -= dt;
   const pace = (c.r0 || 1) * (1 + 0.07 * Math.sin(S.t * 0.33 + c.seed));                 // pulls ahead, drops back, comes again
   let want = Math.max(28, S.v * pace * c.skill);
   const look = 28 + c.v * 1.1;
-  if (S.level >= 3 && !c.moving && !careless) {                          // level 3 drivers are aggressive: they weave, overtake and try to cut you off
+  if (S.level >= 3 && !c.moving) {                                       // level 3 drivers are aggressive: they weave, overtake and try to cut you off
     c.aggT -= dt;
     if (c.aggT <= 0) {
       c.aggT = rnd(1.4, 3.2);
@@ -909,9 +916,9 @@ function rivalStep(c, dt) {
   for (const o of S.cars) {
     if (o === c || o.dead) continue;
     const dz = o.z - c.z;
-    if (!careless && dz > 0 && dz < look && Math.abs(o.x - c.x) < (o.w + c.w) / 2 + 0.9 && o.v < c.v - 1 && (!blocked || dz < blocked.z - c.z)) blocked = o;
+    if (dz > 0 && dz < look && Math.abs(o.x - c.x) < (o.w + c.w) / 2 + 0.9 && o.v < c.v - 1 && (!blocked || dz < blocked.z - c.z)) blocked = o;
   }
-  if (!blocked && !careless) { const pd = S.z - c.z; if (pd > 0 && pd < look && Math.abs(S.lat - c.x) < (PLAYER_W + c.w) / 2 + 0.9 && c.v > S.v - 1) blocked = { z: S.z, v: S.v }; }
+  if (!blocked) { const pd = S.z - c.z; if (pd > 0 && pd < look && Math.abs(S.lat - c.x) < (PLAYER_W + c.w) / 2 + 0.9 && c.v > S.v - 1) blocked = { z: S.z, v: S.v }; }
   if (blocked && !c.moving) {
     const cur = laneOf(c.x);
     for (const d of (Math.random() < 0.5 ? [-1, 1] : [1, -1])) {
@@ -925,10 +932,6 @@ function rivalStep(c, dt) {
   c.z += c.v * dt;
   const dx = c.tx - c.x;
   if (dx !== 0) { c.x += clamp(dx, -6 * dt, 6 * dt); if (Math.abs(c.tx - c.x) < 0.02) { c.x = c.tx; c.moving = false; c.res = undefined; } }
-  for (const o of S.cars) {                                              // rivals can crash too: any contact with another vehicle wrecks them
-    if (o === c || o.dead || o.wreck) continue;
-    if (Math.abs(o.z - c.z) < (o.len + c.len) / 2 + Math.abs(c.v - o.v) * dt && Math.abs(o.x - c.x) < (o.w + c.w) / 2 - 0.15) { rivalCrash(c, o); break; }
-  }
 }
 const RIV_TYPES = [['racer', 66], ['sedan', 12], ['taxi', 6], ['micro', 8], ['moto', 8]];
 function spawnRival() {
@@ -1006,12 +1009,11 @@ function update(dt) {
       if (near) S.score += S.v * dt * 0.1 * (1 + S.v / 150) * 0.5;
       if (near && !S.cvShown && (!S.toast || S.toast.t < 1)) { S.cvShown = true; toast('قافلة! 🤝', '×1.5 نقاط + نيترو أسرع', '#7ee0ff'); }
       if (!near) S.cvShown = false;
-      let front = -Infinity;                      // keep it a race: whoever is behind gets a push, a runaway leader feels drag
+      let front = -Infinity;                      // whoever is behind gets a push; the leader is never slowed down
       for (const p of net.peers.values()) if (p.has && p.r) front = Math.max(front, p.zD);
       if (front > -Infinity) {
         const gap = front - S.z;
         if (gap > 40 && !inp.brake && !hand) { S.v += Math.min(30, (gap - 40) * 0.1) * dt; S.boost = Math.min(1, S.boost + 0.15 * dt); }
-        else if (gap < -150 && S.v > 60) S.v = Math.max(60, S.v - Math.min(25, (-gap - 150) * 0.08) * dt);
       }
     }
     S.comboT -= dt; if (S.comboT <= 0) S.combo = 0;
@@ -2010,7 +2012,7 @@ function hostGone() {
 function refreshPeerNames() { for (const p of net.peers.values()) { const r = net.roster.find((x) => x.slot === p.slot); if (r) { p.name = r.name; p.ci = r.ci; } } }
 function cleanState(m, slot) {
   if (!m || slot === net.slot || slot < 0 || slot >= MAX_PLAYERS) return null;
-  return { t: 's', i: slot, q: nf(m.q, 0, 1e12), z: nf(m.z, -1e6, 1e10), x: nf(m.x, -20, 20), v: nf(m.v, 0, 600), y: nf(m.y, -1, 1), l: nf(m.l, -60, 60), b: m.b ? 1 : 0, n: m.n ? 1 : 0, h: m.h ? 1 : 0, g: m.g ? 1 : 0, r: m.r ? 1 : 0, c: nf(m.c, 0, 1e9) };
+  return { t: 's', i: slot, q: nf(m.q, 0, 1e12), z: nf(m.z, -1e6, 1e10), x: nf(m.x, -20, 20), v: nf(m.v, 0, 1e7), y: nf(m.y, -1, 1), l: nf(m.l, -60, 60), b: m.b ? 1 : 0, n: m.n ? 1 : 0, h: m.h ? 1 : 0, g: m.g ? 1 : 0, r: m.r ? 1 : 0, c: nf(m.c, 0, 1e9) };
 }
 function applyPeer(st) {
   let p = net.peers.get(st.i);

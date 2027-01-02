@@ -959,7 +959,7 @@ function rivalTick(dt) {
   let n = 0; for (const c of S.cars) if (c.rival && !c.dead && !c.wreck) n++;
   const l3 = S.level >= 3;
   const many = S.level === 4;
-  if (n < (many ? 32 : l3 ? 22 : 2) && S.rivalT <= 0) { spawnRival(); S.rivalT = many ? rnd(0.12, 0.35) : l3 ? rnd(0.2, 0.55) : rnd(7, 13); }
+  if (n < (many ? 16 : l3 ? 11 : 1) && S.rivalT <= 0) { spawnRival(); S.rivalT = many ? rnd(0.12, 0.35) : l3 ? rnd(0.2, 0.55) : rnd(7, 13); }
 }
 function doHorn() {
   if (S.mode !== 'play') return;
@@ -1065,7 +1065,7 @@ function update(dt) {
   // traffic: spawned far enough ahead to react at any speed, spaced for the speed you will have when you reach it
   const ahead = clamp(S.v * 3.2, 450, 4500), vPred = S.v * 1.3 + 25;
   let guard = 0;
-  while (!LV().noTraffic && S.rowZ < S.z + ahead && guard++ < 80) { spawnEvent(S.rowZ); S.rowZ += Math.max(95, 0.9 * vPred) * rnd(0.7, 1.5) * clamp(1.15 - S.z / 60000, 0.75, 1.15) * (LV().gap || 1); }
+  while (!LV().noTraffic && S.rowZ < S.z + ahead && guard++ < 80) { spawnEvent(S.rowZ); S.rowZ += Math.max(95, 0.9 * vPred) * rnd(0.7, 1.5) * clamp(1.15 - S.z / 60000, 0.75, 1.15) * (LV().gap || 1) * 1.8; }
   trafficStep(dt, playing);
   if (playing && S.level >= 2) rivalTick(dt);
   for (const c of S.cars) {
